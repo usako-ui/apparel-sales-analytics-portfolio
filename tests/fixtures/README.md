@@ -7,7 +7,7 @@
 | ファイル | 役割 |
 |---|---|
 | `lumina-sample-sales.csv` | **手で動作確認に使う、本番版用のダミー CSV。** 48行・2025年9〜11月・顧客25人。正解値は手計算で決めてあり（`unit/lumina-sample-csv.test.ts`）、公開リポジトリでも使える自作のデータ |
-| `sample-sales.csv` | 講座の配布 CSV（40行）。権利は講座の提供元にあるため、公開リポジトリには含めない。作業用リポジトリにだけあり、ない時はこれを使うテストを飛ばす（`helpers/course-csv.ts`） |
+| `sample-sales.csv` | 講座の配布 CSV（40行）。権利は講座の提供元にあるため、公開リポジトリには含めない。本番版の正解値の確認は、開発時に非公開の環境で行った（現在は片付け済み）。ない時はこれを使うテストを飛ばす（`helpers/course-csv.ts`） |
 | `alias-headers.csv` | 列名が Shopify 風の別名（`Created at`・`Customer`・`Total` など）で、日付の形も揺れている3行。別名の読み替えが働くことの確認用 |
 | `missing-columns.csv` | 必要な列が足りない（`sku`・`revenue`・`cost` がない）。取り込まずに止まり、足りない列名が出ることの確認用 |
 | `duplicate-columns.csv` | 同じ意味の列が2つある（`order_date` と `created_at`）。重複で止まることの確認用 |

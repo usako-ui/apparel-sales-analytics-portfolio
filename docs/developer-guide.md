@@ -73,7 +73,7 @@
 | `npm run lint` ・ `npm run type-check` | コードの検査・型の検査 |
 
 - 集計の正解値テストは、同梱のダミー CSV（本番版用 `tests/fixtures/lumina-sample-sales.csv`）の数字（売上は9月 95,500 円・10月 92,000 円・11月 253,500 円、リピート率の期間全体は 40.0% など）を、手計算で決めて固定しています（`tests/unit/lumina-sample-csv.test.ts`）。テストを通すために正解値を書き換えず、合わないときは実装を疑ってください
-- 講座の配布 CSV はこのリポジトリに含めていません（権利は講座の提供元にあります）。本番版の正解値の確認は、非公開の作業用リポジトリで行っています
+- 講座の配布 CSV はこのリポジトリに含めていません（権利は講座の提供元にあります）。本番版の正解値の確認は、開発時に非公開の環境で行いました（現在は片付け済み）
 
 ### CI と Deploy の流れ
 
@@ -82,17 +82,17 @@ CI は、コードを自動で検査する仕組み（GitHub Actions）です。
 | ワークフロー | いつ動く | 内容 |
 |---|---|---|
 | CI | main 以外のブランチへの push・プルリクエスト・手動 | 型チェック・Lint・単体テスト／権限テスト（実行の中で使い捨ての Supabase を起動する。本物のキーは使わない） |
-| Deploy | main への push・手動 | まず CI を全部実行し、すべて合格したときだけ Vercel の本番へ公開する |
-| Supabase 停止防止 | 毎日1回・手動 | 軽い DB 関数を呼ぶ（第4章） |
+| Deploy（本番を運用する場合） | main への push・手動 | まず CI を全部実行し、すべて合格したときだけ Vercel の本番へ公開する |
+| Supabase 停止防止（本番を運用する場合） | 毎日1回・手動 | 軽い DB 関数を呼ぶ（第4章） |
 
 - CI のテストでは、実際の AI を呼びません（無料枠の回数を使わないため）
-- Deploy と Supabase 停止防止は、本番を運用する作業用リポジトリにだけあります（第4章）
+- Deploy と Supabase 停止防止は、本番を運用する場合の手順です（作品の検証時に使った構成。このリポジトリには deploy.yml・keepalive.yml は含まれません）。第4章
 
 ---
 
 ## 4. 定期の運用
 
-> **この章は、本番を運用する作業用リポジトリでの手順です。公開リポジトリには含まれません（deploy.yml・keepalive.yml・本番の Secrets は公開側に置きません）。**
+> **この章は、本番を運用する場合の手順です（作品の検証時に使った構成。このリポジトリには deploy.yml・keepalive.yml は含まれません。本番の Secrets も置きません）。**
 
 ### 4-1. VERCEL_TOKEN の期限と更新
 
@@ -100,7 +100,7 @@ CI は、コードを自動で検査する仕組み（GitHub Actions）です。
 
 | 項目 | 内容 |
 |---|---|
-| 現在の期限 | **2026-11-27**（更新したら、ここを新しい期限に書き換える） |
+| 期限 | トークンを作るときに決める。期限が来る前に、下の手順で更新する |
 | 切れるとどうなる | 「Deploy」が赤になり、新しい変更が公開されない。今公開されているアプリは動き続ける |
 | 範囲 | Vercel のチーム全体（**All Projects**）。個別のプロジェクトだけを選ぶと、公開の途中で失敗する |
 
@@ -151,7 +151,7 @@ Supabase の無料プランは、1週間ほど動きがないと一時停止さ�
 
 このアプリが使う環境変数の「名前」と「入れ方」の一覧です。**値はこの資料に書きません。**
 対象：保守担当。手元での動かし方は[第2章](#2-手元で動かす)を見てください。
-GitHub Secrets と Vercel の項目は、本番を運用する作業用リポジトリでの設定です（公開リポジトリには本番の Secrets を置きません）。
+GitHub Secrets と Vercel の項目は、本番を運用する場合の設定です（作品の検証時に使った構成。このリポジトリには deploy.yml・keepalive.yml は含まれず、本番の Secrets も置きません）。
 
 ### 5-1. 守ること
 
@@ -164,10 +164,10 @@ GitHub Secrets と Vercel の項目は、本番を運用する作業用リポジ
 | 場所 | 使うとき | 入れ方 |
 |---|---|---|
 | `.env.local`（手元のパソコン） | 開発・テスト | `.env.example` を `.env.local` という名前でコピーし、各行の `=` の右に値を入れる。保存したら開発サーバーを再起動 |
-| Vercel の環境変数（本番） | 本番アプリ | Vercel のプロジェクト → Settings → Environment Variables → 名前と値を入れて保存 → 反映のため、GitHub の Actions タブで「Deploy」を手動実行する |
-| GitHub Secrets | 自動の公開・停止防止 | GitHub のリポジトリ → Settings → Secrets and variables → Actions → New repository secret → 名前と値を入れて保存 |
+| Vercel の環境変数（本番を運用する場合） | 本番アプリ | Vercel のプロジェクト → Settings → Environment Variables → 名前と値を入れて保存 → 反映のため、GitHub の Actions タブで「Deploy」を手動実行する |
+| GitHub Secrets（本番を運用する場合） | 自動の公開・停止防止 | GitHub のリポジトリ → Settings → Secrets and variables → Actions → New repository secret → 名前と値を入れて保存 |
 
-OK の目安：本番は、Deploy が緑になり、ログインとダッシュボードが開けること。
+OK の目安：本番を運用する場合は、Deploy が緑になり、ログインとダッシュボードが開けること。
 
 ### 5-3. 一覧
 
@@ -185,7 +185,7 @@ OK の目安：本番は、Deploy が緑になり、ログインとダッシュ�
 
 Vercel に入れるのは、Supabase の3つ・`LLM_PROVIDER`・使う AI のキーの合計5つです。
 
-#### 自動の公開に使うもの（GitHub Secrets だけ）
+#### 自動の公開に使うもの（本番を運用する場合・GitHub Secrets だけ）
 
 | 変数名 | 用途 | 公開 | 値の取り方 |
 |---|---|---|---|
@@ -210,8 +210,8 @@ Vercel に入れるのは、Supabase の3つ・`LLM_PROVIDER`・使う AI のキ
 | ログインできない・画面が真っ白 | `NEXT_PUBLIC_SUPABASE_URL`・`NEXT_PUBLIC_SUPABASE_ANON_KEY` |
 | 管理者画面でメンバー追加・再発行が失敗する | `SUPABASE_SERVICE_ROLE_KEY` |
 | 「AI分析を生成できませんでした」が続く | `LLM_PROVIDER` と、使う側のキー（`GEMINI_API_KEY`／`ANTHROPIC_API_KEY`）。Gemini の無料枠は1日の回数に上限があります |
-| Deploy が赤（`vercel pull` の段階で失敗） | `VERCEL_TOKEN` の期限切れ・権限、`VERCEL_ORG_ID`・`VERCEL_PROJECT_ID` |
-| 停止防止（毎日）が赤 | GitHub Secrets の `NEXT_PUBLIC_SUPABASE_URL`・`NEXT_PUBLIC_SUPABASE_ANON_KEY` |
+| （本番を運用する場合）Deploy が赤（`vercel pull` の段階で失敗） | `VERCEL_TOKEN` の期限切れ・権限、`VERCEL_ORG_ID`・`VERCEL_PROJECT_ID` |
+| （本番を運用する場合）停止防止（毎日）が赤 | GitHub Secrets の `NEXT_PUBLIC_SUPABASE_URL`・`NEXT_PUBLIC_SUPABASE_ANON_KEY` |
 
 ---
 
