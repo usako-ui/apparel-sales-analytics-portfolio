@@ -1,8 +1,10 @@
 // デモ版の基本の画面：取り込み・キーなしの状態・保存先がメモリになった時の表示・スマホ幅
 import { expect, test } from "@playwright/test";
 import {
+  CANDIDATE_COUNT,
   clearKeyButton,
   DUMMY_KEY,
+  FAILURE_TEXT,
   enterKeyAndGenerate,
   generateButton,
   horizontalOverflow,
@@ -78,8 +80,8 @@ test.describe("デモ版の基本", () => {
 
     // 失敗の案内を出した状態
     await enterKeyAndGenerate(page);
-    await expect(page.getByText("Gemini の利用回数の上限に達しました。")).toBeVisible({ timeout: 20_000 });
-    expect(gemini.length).toBe(1);
+    await expect(page.getByText(FAILURE_TEXT.quota)).toBeVisible({ timeout: 20_000 });
+    expect(gemini.length).toBe(CANDIDATE_COUNT);
     expect(await horizontalOverflow(page), "失敗の案内の表示中").toBeLessThanOrEqual(0);
 
     // 成功してコメントが出た状態（同じキーが保持されているので、入力せずに押せる）

@@ -5,6 +5,7 @@ import {
   DEMO_HOST,
   DUMMY_KEY,
   enterKeyAndGenerate,
+  FAILURE_TEXT,
   GEMINI_HOST,
   generateButton,
   keyField,
@@ -53,10 +54,10 @@ test.describe("キーの扱い", () => {
   test("失敗のあとも、キーはどこにも出ない（400 の場合）", async ({ page, context }) => {
     const logs: string[] = [];
     page.on("console", (message) => logs.push(message.text()));
-    await mockGemini(page, respondError(400));
+    await mockGemini(page, respondError(400, "API_KEY_INVALID"));
     await loadSampleData(page);
     await enterKeyAndGenerate(page);
-    await expect(page.getByText("キーが正しくないようです。")).toBeVisible({ timeout: 20_000 });
+    await expect(page.getByText(FAILURE_TEXT.invalid_key)).toBeVisible({ timeout: 20_000 });
 
     const storage = await storageContains(page, DUMMY_KEY);
     expect(storage.local).toBe(false);
@@ -85,6 +86,7 @@ test.describe("キーの扱い", () => {
     await enterKeyAndGenerate(page);
     await expect(page.getByText(SUCCESS_SUMMARY)).toBeVisible({ timeout: 20_000 });
     expect(gemini.length).toBe(1);
+    const listCount = gemini.listRequests.length;
 
     await clearKeyButton(page).click();
     await expect(keyField(page)).toHaveValue("");
@@ -97,8 +99,9 @@ test.describe("キーの扱い", () => {
     await clearKeyButton(page).click();
     await expect(keyField(page)).toHaveValue("");
     await expect(generateButton(page)).toBeDisabled();
-    // 消したあとに、Gemini へは新しい通信が出ていない
+    // 消したあとに、Gemini へは新しい通信が出ていない（モデルの一覧の取得も増えない）
     expect(gemini.length).toBe(1);
+    expect(gemini.listRequests.length).toBe(listCount);
   });
 });
 
@@ -138,6 +141,13 @@ test.describe("通信先", () => {
     expect(sent.body ?? "").not.toContain(DUMMY_KEY);
     // 送り先は Google の generateContent だけ
     expect(new URL(sent.url).host).toBe(GEMINI_HOST);
+    // モデルの一覧（候補を絞るための GET）も、キーはヘッダだけ・URL に載せない
+    expect(gemini.listRequests.length).toBeGreaterThan(0);
+    for (const list of gemini.listRequests) {
+      expect(list.headers["x-goog-api-key"]).toBe(DUMMY_KEY);
+      expect(list.url).not.toContain(DUMMY_KEY);
+      expect(list.url).not.toMatch(/[?&]key=/);
+    }
 
     // 本文は集計値だけ：顧客ID・明細の行（日付つきの注文）は入っていない
     const body = sent.body ?? "";

@@ -15,8 +15,15 @@ export function analysisErrorMessage(status: number | null): string {
   return FAILURE_MESSAGE;
 }
 
-/** generateAnalysis の失敗の返り値から案内を選ぶ。reason が call のときだけ状態コードを見る */
-export function failureMessageOf(failure: { reason: "invalid" | "call" | "config"; callStatus: number | null }): string {
-  if (failure.reason === "call") return analysisErrorMessage(failure.callStatus);
+/**
+ * generateAnalysis の失敗の返り値から案内を選ぶ。reason が call のときだけ状態コードを見る。
+ * callMessage（Gemini の候補を試した部品が決めた原因別の案内）があれば、call のときはそれを優先する
+ * （時間切れ・読み取れない応答などは、状態コードだけでは原因を言い分けられないため）
+ */
+export function failureMessageOf(
+  failure: { reason: "invalid" | "call" | "config"; callStatus: number | null },
+  callMessage: string | null = null,
+): string {
+  if (failure.reason === "call") return callMessage ?? analysisErrorMessage(failure.callStatus);
   return FAILURE_MESSAGE;
 }

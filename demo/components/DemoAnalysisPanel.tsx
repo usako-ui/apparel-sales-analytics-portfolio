@@ -10,7 +10,7 @@ import { buildAnalysisInput } from "@/lib/analysis/input";
 import { FAILURE_MESSAGE, generateAnalysis } from "@/lib/analysis/run";
 import type { SalesRow } from "@/lib/csv/validate";
 import { failureMessageOf } from "../lib/analysis-errors";
-import { createBrowserGenerate } from "../lib/gemini-browser";
+import { clearAvailableModelsCache, createBrowserGenerate } from "../lib/gemini-browser";
 import type { KeyHolder } from "../lib/key-holder";
 import { DemoNotice } from "./DemoNotice";
 
@@ -92,12 +92,16 @@ export function DemoAnalysisPanel({
     onNoticeChange(month, EMPTY_NOTICE);
     try {
       const input = buildAnalysisInput(rows, month);
-      const result = await generateAnalysis(input, createBrowserGenerate(key));
+      const generate = createBrowserGenerate(key);
+      const result = await generateAnalysis(input, generate);
       if (result.ok) {
         onReport(month, { report: result.report, generatedAt: new Date().toISOString() });
         onNoticeChange(month, { errorMessage: null, justGenerated: true });
       } else {
-        onNoticeChange(month, { errorMessage: failureMessageOf(result), justGenerated: false });
+        onNoticeChange(month, {
+          errorMessage: failureMessageOf(result, generate.lastFailureMessage()),
+          justGenerated: false,
+        });
       }
     } catch {
       // 元のエラーは表示も記録もしない（キーや通信の中身を含みうるため）
@@ -109,6 +113,7 @@ export function DemoAnalysisPanel({
 
   function handleClearKey() {
     keyHolder.clear();
+    clearAvailableModelsCache(); // モデルの一覧の覚え先にもキーが残らないようにする
     setKeyHeld(false);
     onKeyInputChange("");
     onNoticeChange(month, EMPTY_NOTICE);

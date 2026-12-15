@@ -3,11 +3,19 @@ import { describe, expect, it, vi } from "vitest";
 import { FAILURE_MESSAGE } from "@/lib/analysis/run";
 import { LlmCallError } from "@/lib/llm/errors";
 import { analysisErrorMessage, failureMessageOf } from "../../demo/lib/analysis-errors";
-import { createBrowserGenerate, DEMO_GEMINI_MODEL, type GeminiSdk } from "../../demo/lib/gemini-browser";
+import {
+  ANALYSIS_RESPONSE_SCHEMA,
+  createBrowserGenerate,
+  DemoGeminiCallError,
+  type GeminiSdk,
+} from "../../demo/lib/gemini-browser";
+import { GEMINI_FAILURE_MESSAGES, GEMINI_MODEL_CANDIDATES } from "../../demo/lib/gemini-model";
 import { createKeyHolder } from "../../demo/lib/key-holder";
 
 const LEAK_PROBE = "LEAK_PROBE-KEY-dummy-0123456789";
 const request = { system: "指示", user: "データ" };
+/** 一覧の取得（通信）をしない偽物。null＝候補を絞らない */
+const noList = async () => null;
 
 describe("analysisErrorMessage（状態コード → 日本語）", () => {
   const KEY = "キーが正しくないようです。Google AI Studio で作ったキーを、もう一度入力してください。";
@@ -33,6 +41,12 @@ describe("analysisErrorMessage（状態コード → 日本語）", () => {
     expect(failureMessageOf({ reason: "call", callStatus: 429 })).toBe(analysisErrorMessage(429));
     expect(failureMessageOf({ reason: "call", callStatus: null })).toBe(analysisErrorMessage(null));
   });
+  it("failureMessageOf：call のときは部品の原因別の案内を優先する。invalid・config では使わない", () => {
+    const busy = GEMINI_FAILURE_MESSAGES.timeout;
+    expect(failureMessageOf({ reason: "call", callStatus: null }, busy)).toBe(busy);
+    expect(failureMessageOf({ reason: "invalid", callStatus: null }, busy)).toBe(FAILURE_MESSAGE);
+    expect(failureMessageOf({ reason: "config", callStatus: null }, busy)).toBe(FAILURE_MESSAGE);
+  });
 });
 
 describe("createBrowserGenerate（キーがエラーに入らない）", () => {
@@ -52,7 +66,7 @@ describe("createBrowserGenerate（キーがエラーに入らない）", () => {
 
   async function caught(sdk: GeminiSdk): Promise<unknown> {
     try {
-      await createBrowserGenerate(LEAK_PROBE, async () => sdk)(request);
+      await createBrowserGenerate(LEAK_PROBE, async () => sdk, noList)(request);
     } catch (e) {
       return e;
     }
@@ -77,7 +91,7 @@ describe("createBrowserGenerate（キーがエラーに入らない）", () => {
   it("SDK の読み込み自体が失敗しても、キーを含まない LlmCallError", async () => {
     const error = await (async () => {
       try {
-        await createBrowserGenerate(LEAK_PROBE, () => Promise.reject(leaky()))(request);
+        await createBrowserGenerate(LEAK_PROBE, () => Promise.reject(leaky()), noList)(request);
       } catch (e) {
         return e;
       }
@@ -95,9 +109,57 @@ describe("createBrowserGenerate（キーがエラーに入らない）", () => {
     const error = (await caught(sdk)) as LlmCallError;
     expect(error).toBeInstanceOf(LlmCallError);
     expect(error.status).toBeNull();
+    // 候補を全部試して読めなかった → 原因別の案内（読み取れない）を持つ
+    expect((error as DemoGeminiCallError).userMessage).toBe(GEMINI_FAILURE_MESSAGES.bad_response);
   });
 
-  it("成功：gemini.ts と同じ設定で呼ぶ（再試行なし・30秒・JSON・上限4096）。トークン数を返す。キーは SDK の引数にだけ渡す", async () => {
+  it("候補の切り替え：先頭が 404 なら次の候補で成功し、答えたモデル名を返す。lastFailureMessage は null", async () => {
+    const generateContent = vi
+      .fn()
+      .mockRejectedValueOnce(Object.assign(new Error("not found"), { status: 404 }))
+      .mockResolvedValue({ text: '{"a":1}' });
+    const sdk = {
+      GoogleGenAI: class {
+        models = { generateContent };
+      },
+    } as unknown as GeminiSdk;
+    const generate = createBrowserGenerate(LEAK_PROBE, async () => sdk, noList);
+    const response = await generate(request);
+    expect(response.model).toBe(GEMINI_MODEL_CANDIDATES[1].model);
+    expect(generateContent).toHaveBeenCalledTimes(2);
+    expect(generate.lastFailureMessage()).toBeNull();
+  });
+
+  it("キー誤り（400 API_KEY_INVALID）はすぐ止め、キーの案内を lastFailureMessage に持つ", async () => {
+    const generateContent = vi
+      .fn()
+      .mockRejectedValue(Object.assign(new Error(`API key not valid ${LEAK_PROBE}`), { status: 400 }));
+    const sdk = {
+      GoogleGenAI: class {
+        models = { generateContent };
+      },
+    } as unknown as GeminiSdk;
+    const generate = createBrowserGenerate(LEAK_PROBE, async () => sdk, noList);
+    await expect(generate(request)).rejects.toBeInstanceOf(LlmCallError);
+    expect(generateContent).toHaveBeenCalledTimes(1);
+    expect(generate.lastFailureMessage()).toBe(GEMINI_FAILURE_MESSAGES.invalid_key);
+    expect(generate.lastFailureMessage()).not.toContain(LEAK_PROBE);
+  });
+
+  it("一覧に載っていない候補は試さない（一覧は差し替えた偽物を使い、通信しない）", async () => {
+    const generateContent = vi.fn().mockResolvedValue({ text: '{"a":1}' });
+    const sdk = {
+      GoogleGenAI: class {
+        models = { generateContent };
+      },
+    } as unknown as GeminiSdk;
+    const listed = new Set([GEMINI_MODEL_CANDIDATES[2].model]);
+    const response = await createBrowserGenerate(LEAK_PROBE, async () => sdk, async () => listed)(request);
+    expect(response.model).toBe(GEMINI_MODEL_CANDIDATES[2].model);
+    expect(generateContent).toHaveBeenCalledTimes(1);
+  });
+
+  it("成功：gemini.ts と同じ指示・JSON・上限4096＋形の指定で、先頭の候補を呼ぶ（SDK の再試行なし・時間の上限は部品の signal）。トークン数を返す。キーは SDK の引数にだけ渡す", async () => {
     const constructed = vi.fn();
     const generateContent = vi.fn().mockResolvedValue({
       text: '{"a":1}',
@@ -111,15 +173,21 @@ describe("createBrowserGenerate（キーがエラーに入らない）", () => {
         }
       },
     } as unknown as GeminiSdk;
-    const response = await createBrowserGenerate(LEAK_PROBE, async () => sdk)(request);
+    const response = await createBrowserGenerate(LEAK_PROBE, async () => sdk, noList)(request);
     expect(constructed).toHaveBeenCalledWith({
       apiKey: LEAK_PROBE,
-      httpOptions: { timeout: 30_000, retryOptions: { attempts: 1 } },
+      httpOptions: { retryOptions: { attempts: 1 } },
     });
     expect(generateContent).toHaveBeenCalledWith({
-      model: DEMO_GEMINI_MODEL,
+      model: "gemini-3.5-flash-lite",
       contents: "データ",
-      config: { systemInstruction: "指示", responseMimeType: "application/json", maxOutputTokens: 4096 },
+      config: {
+        systemInstruction: "指示",
+        responseMimeType: "application/json",
+        responseSchema: ANALYSIS_RESPONSE_SCHEMA,
+        maxOutputTokens: 4096,
+        abortSignal: expect.any(AbortSignal),
+      },
     });
     expect(response).toEqual({
       text: '{"a":1}',

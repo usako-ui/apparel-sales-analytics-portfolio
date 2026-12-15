@@ -1,6 +1,8 @@
 // AI 分析の生成（Gemini への通信はモック）：成功の表示と、失敗ごとの日本語の案内
 import { expect, test, type Page } from "@playwright/test";
 import {
+  CANDIDATE_COUNT,
+  FAILURE_TEXT,
   enterKeyAndGenerate,
   generateButton,
   keyField,
@@ -121,37 +123,38 @@ test.describe("AI 分析の生成（モック）", () => {
     await expect(monthSelect).toHaveValue(other);
 
     // 失敗させる。別の月の画面には、元の月の失敗の案内は出ない
-    const failureText = "Gemini 側で一時的な問題が起きているようです。";
+    const failureText = FAILURE_TEXT.busy;
     release();
     await expect(generateButton(page)).toBeEnabled({ timeout: 20_000 });
     await expect(page.getByText(failureText)).toHaveCount(0);
 
-    // 元の月に戻ると、失敗の案内が出る。原文・キーは出ない・再試行しない
+    // 元の月に戻ると、失敗の案内が出る。原文・キーは出ない・同じ候補では再試行しない（候補を1回ずつ）
     await monthSelect.selectOption(current);
     await expect(monthSelect).toHaveValue(current);
     await expect(page.getByText(failureText)).toBeVisible();
     await expect(page.locator("body")).not.toContainText("GOOGLE-RAW-ERROR-MESSAGE");
     await expect(page.locator("body")).not.toContainText(DUMMY_KEY);
-    expect(gemini.length).toBe(1);
+    expect(gemini.length).toBe(CANDIDATE_COUNT);
   });
 
+  // 送信の回数：キー誤りはどの候補でも同じなので1回で止める。ほかは候補を1回ずつ試す
   const failures = [
-    { name: "400（キーが違う）", responder: respondError(400), message: "キーが正しくないようです。Google AI Studio で作ったキーを、もう一度入力してください。" },
-    { name: "403（キーが使えない）", responder: respondError(403), message: "キーが正しくないようです。" },
-    { name: "429（回数の上限）", responder: respondError(429), message: "Gemini の利用回数の上限に達しました。しばらく待ってから、もう一度お試しください。" },
-    { name: "500（Google 側の問題）", responder: respondError(500), message: "Gemini 側で一時的な問題が起きているようです。時間をおいて、もう一度お試しください。" },
-    { name: "通信の失敗", responder: respondNetworkFailure, message: "通信に失敗しました。接続を確かめて、もう一度お試しください。" },
+    { name: "400（キーが違う）", responder: respondError(400, "API_KEY_INVALID"), message: FAILURE_TEXT.invalid_key, calls: 1 },
+    { name: "403（キーが使えない）", responder: respondError(403), message: FAILURE_TEXT.invalid_key, calls: CANDIDATE_COUNT },
+    { name: "429（回数の上限）", responder: respondError(429), message: FAILURE_TEXT.quota, calls: CANDIDATE_COUNT },
+    { name: "500（Google 側の問題）", responder: respondError(500), message: FAILURE_TEXT.busy, calls: CANDIDATE_COUNT },
+    { name: "通信の失敗", responder: respondNetworkFailure, message: FAILURE_TEXT.network, calls: CANDIDATE_COUNT },
   ] as const;
 
   for (const failure of failures) {
-    test(`失敗：${failure.name} → 日本語の案内（原文・キーは出さない・再試行しない）`, async ({ page }) => {
+    test(`失敗：${failure.name} → 日本語の案内（原文・キーは出さない・同じ候補では再試行しない）`, async ({ page }) => {
       const gemini = await mockGemini(page, failure.responder);
       await loadSampleData(page);
       await enterKeyAndGenerate(page);
 
       await expect(page.getByText(failure.message)).toBeVisible({ timeout: 20_000 });
-      // API の失敗は再試行しない（無料枠を使い切らない）
-      expect(gemini.length).toBe(1);
+      // 同じ候補では再試行しない（無料枠を使い切らない）。候補を1回ずつ試す
+      expect(gemini.length).toBe(failure.calls);
       // Google の返答の原文・状態コードの名前・入力したキーは画面に出ない
       const bodyText = await page.locator("body").innerText();
       expect(bodyText).not.toContain("GOOGLE-RAW-ERROR-MESSAGE");
@@ -179,11 +182,11 @@ test.describe("AI 分析の生成（モック）", () => {
     await mockGemini(page, (route) => (succeed ? respondSuccess()(route) : respondError(429)(route)));
     await loadSampleData(page);
     await enterKeyAndGenerate(page);
-    await expect(page.getByText("Gemini の利用回数の上限に達しました。")).toBeVisible({ timeout: 20_000 });
+    await expect(page.getByText(FAILURE_TEXT.quota)).toBeVisible({ timeout: 20_000 });
 
     succeed = true;
     await generateButton(page).click();
     await expect(page.getByText(SUCCESS_SUMMARY)).toBeVisible({ timeout: 20_000 });
-    await expect(page.getByText("Gemini の利用回数の上限に達しました。")).toHaveCount(0);
+    await expect(page.getByText(FAILURE_TEXT.quota)).toHaveCount(0);
   });
 });
